@@ -551,6 +551,38 @@
             background: #14532d;
         }
 
+        .auto-result .filename-edit {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .auto-result .filename-edit label {
+            font-size: 13px;
+            color: #15803d;
+        }
+
+        .auto-result .filename-edit input {
+            flex: 1;
+            padding: 8px 12px;
+            border: 1px solid #a3e635;
+            border-radius: 6px;
+            font-size: 14px;
+            background: white;
+        }
+
+        .auto-result .filename-edit input:focus {
+            outline: none;
+            border-color: #166534;
+        }
+
+        .auto-result .filename-ext {
+            font-size: 13px;
+            color: #15803d;
+            font-weight: 500;
+        }
+
         /* Processing spinner */
         .processing-overlay {
             position: fixed;
@@ -632,6 +664,11 @@
                 <div class="auto-result" id="autoResult">
                     <h4>✅ 处理完成</h4>
                     <div class="result-info" id="autoResultInfo"></div>
+                    <div class="filename-edit">
+                        <label>文件名：</label>
+                        <input type="text" id="filenameInput" placeholder="输入文件名" value="">
+                        <span class="filename-ext">.png</span>
+                    </div>
                     <button class="btn-download-auto" onclick="downloadAutoResult()">⬇️ 下载 PNG 图片</button>
                 </div>
             </div>
@@ -1408,19 +1445,39 @@
                 return null;
             }
 
-            // 使用原始图片（workingCanvas）识别，而不是处理后的缩略图
-            // 原图更清晰，OCR 准确率更高
-            const result = await Tesseract.recognize(workingCanvas, 'eng+chi_sim', {
+            // 更新进度提示
+            const updateProgress = (msg) => {
+                const dlBtn = document.querySelector('.btn-download-auto');
+                if (dlBtn) dlBtn.textContent = msg;
+            };
+
+            updateProgress('⏳ 正在下载语言包...');
+
+            // 使用原图（workingCanvas）识别，因为处理后的图片可能太小
+            const sourceCanvas = workingCanvas || canvas;
+
+            const result = await Tesseract.recognize(sourceCanvas, 'eng+chi_sim', {
                 logger: m => {
-                    if (m.status === 'recognizing text') {
-                        console.log('OCR 进度:', Math.round(m.progress * 100) + '%');
+                    if (m.status === 'loading tesseract core') {
+                        updateProgress('⏳ 加载 OCR 核心...');
+                    } else if (m.status === 'initializing tesseract') {
+                        updateProgress('⏳ 初始化 OCR...');
+                    } else if (m.status === 'loading language traineddata') {
+                        updateProgress('⏳ 下载语言包...' + Math.round(m.progress * 100) + '%');
+                    } else if (m.status === 'initializing api') {
+                        updateProgress('⏳ 准备识别...');
+                    } else if (m.status === 'recognizing text') {
+                        updateProgress('⏳ 识别文字...' + Math.round(m.progress * 100) + '%');
                     }
+                    console.log('OCR 状态:', m.status, Math.round(m.progress * 100) + '%');
                 }
             });
 
-            // 只保留置信度 > 60 的文字
+            console.log('OCR 原始结果:', result.data.text, '| 置信度:', result.data.confidence);
+
+            // 降低置信度阈值到 20
             let words = result.data.words
-                .filter(w => w.confidence > 60)
+                .filter(w => w.confidence > 20)
                 .map(w => w.text.trim())
                 .filter(t => t.length > 0);
 
@@ -1431,7 +1488,12 @@
 
             if (text.length > 30) text = text.substring(0, 30).trim();
 
-            console.log('OCR 识别结果:', text, '| 置信度:', result.data.confidence);
+            console.log('OCR 最终结果:', text);
+            
+            if (!text) {
+                console.warn('OCR 未识别到文字，可能 logo 是图形或文字太小');
+            }
+            
             return text || null;
         } catch (err) {
             console.warn('OCR 识别失败:', err);
@@ -1566,9 +1628,14 @@
                         dlBtn.disabled = false;
                         dlBtn.textContent = '⬇️ 下载 PNG 图片';
                     }
+                    // 填充文件名输入框（OCR 结果或默认值）
+                    const filenameInput = document.getElementById('filenameInput');
+                    if (filenameInput) {
+                        filenameInput.value = autoResultFileName;
+                    }
                     const fileSize = Math.round(autoResultDataUrl.length * 3 / 4 / 1024);
                     document.getElementById('autoResultInfo').textContent =
-                        `尺寸：${TARGET_W} × ${TARGET_H} px | 格式：PNG | 透明背景 | 约 ${fileSize} KB | 文件名：${autoResultFileName}.png`;
+                        `尺寸：${TARGET_W} × ${TARGET_H} px | 格式：PNG | 透明背景 | 约 ${fileSize} KB`;
                 });
 
                 // Update main canvas to show result
@@ -1608,11 +1675,16 @@
             showToast('请先处理图片', 'error');
             return;
         }
+        // 使用输入框的值作为文件名
+        const filenameInput = document.getElementById('filenameInput');
+        let filename = filenameInput ? filenameInput.value.trim() : '';
+        if (!filename) filename = 'processed_1271x492';
+
         const a = document.createElement('a');
         a.href = autoResultDataUrl;
-        a.download = (autoResultFileName || 'processed_1271x492') + '.png';
+        a.download = filename + '.png';
         a.click();
-        showToast('PNG 图片已下载', 'success');
+        showToast('PNG 图片已下载：' + filename + '.png', 'success');
     }
 
     // ==================== Utilities ====================
