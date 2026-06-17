@@ -1407,16 +1407,31 @@
                 console.warn('Tesseract.js 未加载，跳过 OCR');
                 return null;
             }
-            const result = await Tesseract.recognize(canvas, 'eng+chi_sim', {
-                logger: () => {}
+
+            // 使用原始图片（workingCanvas）识别，而不是处理后的缩略图
+            // 原图更清晰，OCR 准确率更高
+            const result = await Tesseract.recognize(workingCanvas, 'eng+chi_sim', {
+                logger: m => {
+                    if (m.status === 'recognizing text') {
+                        console.log('OCR 进度:', Math.round(m.progress * 100) + '%');
+                    }
+                }
             });
-            let text = result.data.text
-                .replace(/[\s\n\r\t]/g, ' ')
+
+            // 只保留置信度 > 60 的文字
+            let words = result.data.words
+                .filter(w => w.confidence > 60)
+                .map(w => w.text.trim())
+                .filter(t => t.length > 0);
+
+            let text = words.join(' ')
                 .replace(/[^\w\u4e00-\u9fff\-_.]/g, ' ')
                 .replace(/\s+/g, ' ')
                 .trim();
 
             if (text.length > 30) text = text.substring(0, 30).trim();
+
+            console.log('OCR 识别结果:', text, '| 置信度:', result.data.confidence);
             return text || null;
         } catch (err) {
             console.warn('OCR 识别失败:', err);
